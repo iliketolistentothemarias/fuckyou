@@ -1,4 +1,12 @@
-# Glimpse 2.1
+# Glimpse
+
+## Windows 2.2
+
+[Download the Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.2.0-windows/Glimpse-2.2-Windows-x64-Setup.exe) · [Release notes and checksum](https://github.com/iliketolistentothemarias/fuckyou/releases/tag/v2.2.0-windows)
+
+It's only for fucking cucks.
+
+The installer is unsigned. Closing the window keeps Glimpse running in the system tray. Choose **Quit Glimpse** to exit. Installations enroll automatically and AI usage can incur charges for the service owner. Use only with permission.
 
 ## Android setup
 
