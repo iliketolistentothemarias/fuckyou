@@ -1,5 +1,5 @@
 /*
-  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.3.2
+  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.4.0
 
   Board : Seeed XIAO ESP32-S3 Sense (Arduino IDE, "esp32 by Espressif" core 4.0.0)
   Tools : Board "XIAO_ESP32S3", PSRAM "OPI PSRAM", USB CDC On Boot "Enabled"
@@ -41,7 +41,7 @@
 #include "img_converters.h"
 
 #include "Config.h"
-#define FW_VERSION "2.3.2"
+#define FW_VERSION "2.4.0"
 
 // ---------------------------------------------------------------------------
 // Settings you might want to change
@@ -51,10 +51,8 @@
 #define WIFI_ATTEMPT_MS   12000   // time to wait for each network before trying the next
 #define HTTP_TIMEOUT_MS   3000    // for hello / wired-button requests to the phone
 #define WDT_TIMEOUT_S     30      // restart if the main loop hangs this long
-#define JPEG_QUALITY      12      // OV3660 uses 16 by default, recovery uses 20
-#define XCLK_MHZ          20      // also used for VGA recovery
-#define FULL_RESOLUTION   0       // 0 keeps OV3660 at UXGA even for zoom
-                                  // 1 opts into maximum size for every photo
+#define JPEG_QUALITY      10      // high detail, lower numbers create larger JPEGs
+#define XCLK_MHZ          20
 #define ZOOM_JPEG_QUALITY 12      // /zoom (screen re-shot): full resolution but kept to ~200-350 KB so it sends in time
 #define FLIP_VERTICAL     0       // 1 = turn the picture upside down (match V-Flip in CameraWebServer)
 #define MIRROR            0       // 1 = mirror left/right (match H-Mirror in CameraWebServer)
@@ -102,6 +100,7 @@ static bool      cameraOk = false;
 static uint16_t  sensorPid = 0;
 static uint32_t  captures = 0, captureErrors = 0, wifiConnects = 0;
 static bool recoveryMode = false;
+static bool limitToUXGA = false;
 static bool softwareJpeg = false;
 static camera_fb_t converted = {};
 static const char *frameResult = "untested";
@@ -218,6 +217,25 @@ static const char *sizeLabel(framesize_t size) {
   return size==FRAMESIZE_QSXGA ? "2560x1920" : size==FRAMESIZE_QXGA ? "2048x1536" : "1600x1200";
 }
 
+// Budget camera and Watch allocations independently of the driver's JPEG buffer.
+static bool fitsPsram(size_t bytes) {
+  constexpr size_t reserve = 1024u * 1024u;
+  size_t available = ESP.getFreePsram();
+  return psramFound() && available >= reserve && bytes <= available - reserve &&
+         bytes <= ESP.getMaxAllocPsram();
+}
+
+static uint8_t *photoAlloc(size_t bytes) {
+  return fitsPsram(bytes) ? static_cast<uint8_t *>(ps_malloc(bytes)) : nullptr;
+}
+
+static bool allowLargeFrame(framesize_t target) {
+  if (target != FRAMESIZE_QXGA && target != FRAMESIZE_QSXGA) return false;
+  // Conservative allowance for a JPEG, quarter-scale Watch buffers and a burst copy.
+  const size_t pixels = size_t(resolution[target].width) * resolution[target].height;
+  return fitsPsram(pixels + 256u * 1024u);
+}
+
 static bool cameraInit() {
   lastInitAt = millis();
   sensorPid = 0;
@@ -225,50 +243,35 @@ static bool cameraInit() {
     Serial.println("No PSRAM. Enable OPI PSRAM. Trying a small DRAM frame.");
     recoveryMode = true;
   }
-  if (recoveryMode) jpegQuality = 20;
+  jpegQuality = recoveryMode ? 20 : limitToUXGA ? 16 : JPEG_QUALITY;
   workSize = maxSize = (!psramFound() || softwareJpeg) ? FRAMESIZE_QVGA :
                        recoveryMode ? FRAMESIZE_VGA : FRAMESIZE_UXGA;
   if (cameraStart(workSize) != ESP_OK) return false;
   sensor_t *s = esp_camera_sensor_get();
   if (!s) { esp_camera_deinit(); lastInitError = ESP_FAIL; return false; }
   sensorPid = s->id.PID;
-  // Avoid a second driver startup and repeated resolution switches on OV3660.
-  if (sensorPid == OV3660_PID && !FULL_RESOLUTION && !recoveryMode) {
-    jpegQuality = 16;
-    s->set_quality(s, jpegQuality);
-  } else if (!recoveryMode && maxFrameSizeFor(sensorPid) != workSize) {
+  // Use a fixed 4:3 size throughout capture, with no digital zoom or crop.
+  const framesize_t target = maxFrameSizeFor(sensorPid);
+  if (!recoveryMode && !limitToUXGA && allowLargeFrame(target)) {
     esp_camera_deinit();
-    maxSize = maxFrameSizeFor(sensorPid);
-    if (cameraStart(maxSize) != ESP_OK) {
-      maxSize = workSize;
+    if (cameraStart(target) == ESP_OK) {
+      workSize = maxSize = target;
+    } else {
+      limitToUXGA = true;
+      jpegQuality = 16;
       if (cameraStart(workSize) != ESP_OK) return false;
     }
     s = esp_camera_sensor_get();
-    if (FULL_RESOLUTION) workSize = maxSize;
-    if (!s || s->id.PID != sensorPid ||
-        (workSize != maxSize && s->set_framesize(s, workSize) != 0)) {
+    if (!s || s->id.PID != sensorPid) {
       esp_camera_deinit();
       lastInitError = ESP_FAIL;
       return false;
     }
   }
-  // Tuned for reading text: neutral brightness (white pages don't wash out),
-  // more contrast, auto exposure/white balance, lens correction.
-  if (s && !recoveryMode) {
+  // Keep the driver’s native tone, color and sharpness for both sensors.
+  if (!recoveryMode) {
     s->set_vflip(s, FLIP_VERTICAL);
     s->set_hmirror(s, MIRROR);
-    s->set_brightness(s, 0);
-    s->set_contrast(s, 2);
-    s->set_saturation(s, -1);
-    s->set_ae_level(s, 0);
-    s->set_whitebal(s, 1);
-    s->set_exposure_ctrl(s, 1);
-    s->set_gain_ctrl(s, 1);
-    s->set_lenc(s, 1);
-    if (s->id.PID == OV3660_PID || s->id.PID == OV5640_PID) {
-      s->set_sharpness(s, 2);   // crisper letter edges
-      s->set_denoise(s, 0);     // automatic; strong de-noise smears small text
-    }
   }
   Serial.printf("Camera ready: %s %s %s. Send TEST for frame check.\n", sensorName(sensorPid), sizeLabel(maxSize), cameraPath());
   return true;
@@ -339,7 +342,7 @@ static int postToPhone(const String &path, const uint8_t *data, size_t len, cons
 static void sendHello() {
 
   String path = String("/hello?id=") + profile.id + "&ip=" + WiFi.localIP().toString() + "&rssi=" + String(WiFi.RSSI());
-  path += String("&sensor=") + (recoveryMode ? "unknown" : sensorName(sensorPid)) + "&zoom=" + sizeLabel(maxSize)
+  path += String("&sensor=") + sensorName(sensorPid) + "&zoom=" + sizeLabel(maxSize)
       + "&camera=" + (cameraOk ? "1" : "0") + "&fw=" FW_VERSION;
   lastHelloCode = postToPhone(path, (const uint8_t *)profile.id, strlen(profile.id), "text/plain");
   lastHelloAt = millis();
@@ -553,10 +556,14 @@ static bool decodeLum(camera_fb_t *fb) {
   int w = fb->width / 4, h = fb->height / 4;
   if (w != lumW || h != lumH) {
     free(rgbBuf); free(lumCur); free(lumPrev);
-    rgbBuf = (uint8_t *)ps_malloc((size_t)w * h * 2);
-    lumCur = (uint8_t *)ps_malloc((size_t)w * h);
-    lumPrev = (uint8_t *)ps_malloc((size_t)w * h);
-    if (!rgbBuf || !lumCur || !lumPrev) { lumW = lumH = 0; return false; }
+    rgbBuf = photoAlloc((size_t)w * h * 2);
+    lumCur = photoAlloc((size_t)w * h);
+    lumPrev = photoAlloc((size_t)w * h);
+    if (!rgbBuf || !lumCur || !lumPrev) {
+      free(rgbBuf); free(lumCur); free(lumPrev);
+      rgbBuf = lumCur = lumPrev = nullptr;
+      lumW = lumH = 0; return false;
+    }
     lumW = w; lumH = h; havePrev = false;
   }
   if (!jpg2rgb565(fb->buf, fb->len, rgbBuf, JPG_SCALE_4X)) return false;
@@ -581,7 +588,7 @@ static void watchKeepBest(camera_fb_t *fb, float score) {
   if (fb->len > watch.bestCap) {
     watch.bestLen=0;
     free(watch.best);
-    watch.best = (uint8_t *)ps_malloc(fb->len + 32768);
+    watch.best = photoAlloc(fb->len + 32768);
     watch.bestCap = watch.best ? fb->len + 32768 : 0;
   }
   if (!watch.best) return;
@@ -768,7 +775,11 @@ static bool recoverCamera() {
   lumW = lumH = 0;
   // Change paths after a failed VGA request. Cycle back if raw capture also fails.
   softwareJpeg = recoveryMode && !softwareJpeg && psramFound() && sensorPid == OV3660_PID;
-  recoveryMode = true;
+  if (!recoveryMode && (workSize == FRAMESIZE_QXGA || workSize == FRAMESIZE_QSXGA)) {
+    limitToUXGA = true;
+  } else {
+    recoveryMode = true;
+  }
   meterMode = METER_AUTO;
   currentAeLevel = 0;
   havePrev = false;
@@ -812,7 +823,7 @@ static void testCameraUSB() {
   stopWatching();
   led(true);
   if (!cameraOk) cameraOk = cameraInit();
-  for (int i=0; i<3; ++i) {
+  for (int i=0; i<4; ++i) {
     feed();
     if (i && (!psramFound() || (recoveryMode && sensorPid!=OV3660_PID))) break;
     if (i) recoverCamera();
@@ -934,7 +945,7 @@ static void handleZoom() {
       feed();
     }
     if (!fb) break;
-    uint8_t *copy = (uint8_t *)ps_malloc(fb->len);
+    uint8_t *copy = photoAlloc(fb->len);
     if (copy) {
       memcpy(copy, fb->buf, fb->len);
       bufs[got] = copy; lens[got] = fb->len; got++;
@@ -1030,13 +1041,13 @@ static void handleCapture() {
   if (cameraOk && server.arg("meter") == "text") {
     stallCount = 0;
     if ((!watch.on || meterMode != METER_TEXT) && !convergeTextExposure(4)) { retryPhoto(false); return; }
-  } else if (cameraOk && !watch.on && meterMode == METER_TEXT) {
+  } else if (cameraOk && meterMode == METER_TEXT && (!watch.on || !server.hasArg("best"))) {
     setMeter(METER_AUTO);
     if (!dropFrames(3)) { retryPhoto(false); return; }
   }
 
   // Exposure change requested by the app: apply it and let auto-exposure settle.
-  if (server.hasArg("ae") && cameraOk && !watch.on && meterMode == METER_AUTO) {   // in watch mode the board sets exposure itself
+  if (server.hasArg("ae") && cameraOk && (!watch.on || !server.hasArg("best")) && meterMode == METER_AUTO) {
     int ae = constrain(server.arg("ae").toInt(), -2, 2);
     if (ae != currentAeLevel) {
       sensor_t *s = esp_camera_sensor_get();
@@ -1067,7 +1078,7 @@ static void handleCapture() {
     if (fb->len > bestLen) {
       if (fb->len > bestCap) {
         free(best);
-        best = (uint8_t *)ps_malloc(fb->len);
+        best = photoAlloc(fb->len);
         if (!best) { sendDirectFrame(fb, false); return; }
         bestCap = fb->len;
       }
