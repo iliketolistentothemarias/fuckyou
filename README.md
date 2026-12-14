@@ -1,6 +1,6 @@
-# Glimpse 2.3
+# Glimpse 2.3 with camera firmware 2.3.1
 
-[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.3.0/Glimpse-2.3-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.3-Android.apk) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.3.0/Glimpse-Camera-2.3.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
+[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.3.0/Glimpse-2.3-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.3-Android.apk) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.3.1/Glimpse-Camera-2.3.1.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
 
 It's only for fucking cucks.
 
@@ -8,10 +8,16 @@ Both apps use the same camera firmware. Installations automatically enroll with 
 
 | XIAO ESP32-S3 Sense camera | Standard photo | Zoom target |
 | --- | --- | --- |
-| OV3660 | 1600 × 1200 | 2048 × 1536 |
+| OV3660 | 1600 × 1200 | 1600 × 1200 by default |
 | OV5640 | 1600 × 1200 | 2560 × 1920 |
 
-The ESP32 probes the sensor at startup. Leave the camera pins unchanged. If you change camera modules, disconnect power first and restart the board after reconnecting the ribbon. The board can fall back to 1600 × 1200 when full resolution fails. Update the firmware to 2.3 to see the sensor and zoom size on Home.
+The ESP32 probes the sensor at startup. Leave the camera pins unchanged. If you change camera modules, disconnect power first and restart the board after reconnecting the ribbon. The board can fall back to 1600 × 1200 when full resolution fails. The OV3660 now stays at 1600 × 1200 during re-shots. Setting FULL_RESOLUTION to 1 opts into 2048 × 1536 for every OV3660 shot and may bring back capture failures.
+
+## Android capture or zoom re-shot failed with HTTP 503
+
+Keep the 2.3 APK. Flash **2.3.1** to the affected board using the steps below. Leave **Erase All Flash** disabled to preserve saved Wi-Fi settings. After reboot, check Serial Monitor at 115200 for **Glimpse 2.3.1**, **Camera ready** and **Hello -> 200**. Test a normal photo, a zoom re-shot, then another normal photo.
+
+If a frame fails, the board tries a single 800 × 600 JPEG. Without PSRAM it tries 320 × 240. In recovery mode Watch is unavailable, zoom returns one standard frame and Home may omit the model. Restart the board to leave recovery mode. If the sensor fails to initialize, the board retries every 10 seconds while connected. If failures persist, disconnect power before reseating the camera and expansion board. Share the camera initialization error code or the camera status fields `init_error`, `recovery`, `capture_size` and `free_psram`. Keep Wi-Fi credentials private.
 
 ## 1. Upload the sketch once per board
 
@@ -70,7 +76,7 @@ For three cameras, connect one USB board at a time. Use IDs **aarav**, **ameya**
 | No network found | Confirm the host hotspot is on, uses 2.4 GHz and matches the SET command exactly. |
 | Connected but no Hello 200 | Check the listener, hotspot adapter and private firewall rules. Quit older copies using port 8080. |
 | Sensor unavailable | Power off, reseat the camera module and verify OPI PSRAM. |
-| Zoom reports 1600 × 1200 | Check PSRAM, lighting and power. Restart to retry full size. |
+| Zoom reports 1600 × 1200 | Expected on OV3660. For OV5640, check PSRAM and power, then restart. |
 | Board name appears on the wrong device | Resend SET with the correct network and a unique board ID. |
 
 For wired buttons, copy secrets.h.example to secrets.h locally and set USE_BUTTONS to 1 before uploading. D0 captures, D1 repeats and D3 stops. Keep private credentials out of Git.
