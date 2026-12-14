@@ -1,5 +1,5 @@
 /*
-  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.4.1
+  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.5.0
 
   Board : Seeed XIAO ESP32-S3 Sense (Arduino IDE, "esp32 by Espressif" core 4.0.0)
   Tools : Board "XIAO_ESP32S3", PSRAM "OPI PSRAM", USB CDC On Boot "Enabled"
@@ -41,7 +41,7 @@
 #include "img_converters.h"
 
 #include "Config.h"
-#define FW_VERSION "2.4.1"
+#define FW_VERSION "2.5.0"
 
 // ---------------------------------------------------------------------------
 // Settings you might want to change
@@ -51,7 +51,7 @@
 #define WIFI_ATTEMPT_MS   12000   // time to wait for each network before trying the next
 #define HTTP_TIMEOUT_MS   3000    // for hello / wired-button requests to the phone
 #define WDT_TIMEOUT_S     30      // restart if the main loop hangs this long
-#define JPEG_QUALITY      10      // high detail, lower numbers create larger JPEGs
+#define JPEG_QUALITY      9       // high detail, lower numbers create larger JPEGs
 #define XCLK_MHZ          20
 #define ZOOM_JPEG_QUALITY 12      // /zoom (screen re-shot): full resolution but kept to ~200-350 KB so it sends in time
 #define FLIP_VERTICAL     0       // 1 = turn the picture upside down (match V-Flip in CameraWebServer)
@@ -643,6 +643,8 @@ static void watchStep() {
     Serial.println("Watch mode off (the app stopped asking)");
     return;
   }
+  // Background monitoring must never wait for a new frame while HTTP requests queue.
+  if (!esp_camera_available_frames()) return;
   camera_fb_t *fb = esp_camera_fb_get();
   if (!fb) return;
   if (fb->format != PIXFORMAT_JPEG || !decodeLum(fb)) { esp_camera_fb_return(fb); return; }
@@ -787,14 +789,20 @@ static size_t writeAll(WiFiClient &client, const uint8_t *data, size_t len) {
   return left;
 }
 
+static uint32_t lastTransferMs = 0;
+static bool incompleteTransfer = false;
 static size_t sendJpeg(const uint8_t *data, size_t len) {
+  uint32_t started = millis();
   server.sendHeader("X-Device-Id", profile.id);
   server.sendHeader("Cache-Control", "no-store");
   server.setContentLength(len);
   server.send(200, "image/jpeg", "");
   WiFiClient client = server.client();
   client.setNoDelay(true);   // send right away instead of batching small packets
-  return writeAll(client, data, len);
+  size_t remaining = writeAll(client, data, len);
+  lastTransferMs = millis() - started;
+  incompleteTransfer = remaining != 0;
+  return remaining;
 }
 
 // Only restart after releasing all driver-owned frames. Do not loop on a disconnected sensor.
@@ -1043,8 +1051,24 @@ static void handleZoom() {
 }
 
 // GET /capture                 one fresh photo
-// GET /capture?burst=3         take 3 quickly, send the sharpest (biggest JPEG = most detail)
+// GET /capture?burst=3         compare text detail when extra frames fit the time budget
 // GET /capture?ae=-2           exposure: -2 (darker, for screens) ... 0 (normal) ... +2 (brighter)
+// A valid first frame takes priority over waiting for the rest of a burst.
+static bool directCapture(uint32_t elapsed, size_t bytes) {
+  return elapsed >= 650UL || bytes >= 384u*1024u ||
+         incompleteTransfer || lastTransferMs >= 2500UL;
+}
+
+static bool extraFrameReady(uint32_t start) {
+  uint32_t waitFrom = millis();
+  while (millis()-start < 1250UL && millis()-waitFrom < 220UL) {
+    if (esp_camera_available_frames()) return true;
+    feed();
+    delay(2);
+  }
+  return false;
+}
+
 static void handleCapture() {
   if (!phoneOnly()) return;
   uint32_t t0 = millis();
@@ -1085,7 +1109,7 @@ static void handleCapture() {
       sensor_t *s = esp_camera_sensor_get();
       if (s) s->set_ae_level(s, ae);
       currentAeLevel = ae;
-      for (int i = 0; i < 4; i++) {          // a few frames for the new exposure to take effect
+      for (int i = 0; i < 2; i++) {          // the fresh capture also discards a frame
         camera_fb_t *f = esp_camera_fb_get();
         if (!f) { retryPhoto(false); return; }
         esp_camera_fb_return(f);
@@ -1103,17 +1127,20 @@ static void handleCapture() {
   float bestScore = -1.0f;
   int winner = 0;
   for (int i = 0; i < burst; ++i) {
-    if (best && millis() - t0 >= 3500UL) break;
+    if (best && !extraFrameReady(t0)) break;
     camera_fb_t *fb = takePhotoEx(i == 0);
     if (!fb) break;
-    if (burst == 1) { sendDirectFrame(fb, false); return; }
+    if (burst == 1 || (!best && directCapture(millis()-t0, fb->len))) {
+      sendDirectFrame(fb, false);
+      return;
+    }
     feed();
     float score = burstDetail(fb);
     feed();
     Serial.printf("Frame %d: %u bytes, text detail %.2f\n", i+1, (unsigned)fb->len, score);
     if (!best || score > bestScore) {
       // A failed preview allocation must never discard an otherwise valid shot.
-      if (score < 0 || i+1 == burst || millis() - t0 >= 3500UL) {
+      if (score < 0 || i+1 == burst || millis() - t0 >= 1250UL) {
         free(best);
         sendDirectFrame(fb, false);
         return;
@@ -1133,7 +1160,21 @@ static void handleCapture() {
     }
     releasePhoto(fb);
   }
-  if (!best) { retryPhoto(false); return; }
+  if (!best) {
+    // A very detailed scene can overflow the sensor JPEG buffer. Try the same
+    // resolution with slightly more compression before stepping down.
+    if (jpegQuality < 12 && millis()-t0 < 5200UL) {
+      sensor_t *sensor = esp_camera_sensor_get();
+      if (sensor && sensor->set_quality(sensor, 12) == 0) {
+        jpegQuality = 12;
+        feed();
+        camera_fb_t *retry = takePhotoEx(false);
+        if (retry) { sendDirectFrame(retry, false); return; }
+      }
+    }
+    retryPhoto(false);
+    return;
+  }
   lastWidth = bestW; lastHeight = bestH; lastJpegBytes = bestLen;
   frameResult = "ok";
   size_t left = sendJpeg(best, bestLen);
@@ -1159,11 +1200,12 @@ static void handleStatus() {
   snprintf(json, sizeof(json),
            "{\"firmware\":\"" FW_VERSION "\",\"id\":\"%s\",\"ip\":\"%s\",\"ssid\":\"%s\",\"rssi\":%d,\"uptime_s\":%lu,"
            "\"camera\":%s,\"sensor\":\"%s\",\"zoom_size\":\"%s\",\"capture_size\":\"%s\",\"last_photo\":\"%ux%u\",\"last_photo_bytes\":%lu,"
-           "\"jpeg_quality\":%d,\"captures\":%lu,\"capture_errors\":%lu,\"wifi_connects\":%lu,\"last_hello\":%d,"
+           "\"transfer_ms\":%lu,\"incomplete\":%s,\"jpeg_quality\":%d,\"captures\":%lu,\"capture_errors\":%lu,\"wifi_connects\":%lu,\"last_hello\":%d,"
            "\"mode\":\"%s\",\"frame\":\"%s\",\"recovery\":%s,\"init_error\":%d,\"free_heap\":%lu,\"free_psram\":%lu}",
            profile.id, WiFi.localIP().toString().c_str(), ssid.c_str(), (int)WiFi.RSSI(),
            (unsigned long)(millis() / 1000), cameraOk ? "true" : "false", sensorName(sensorPid), sizeLabel(maxSize), sizeLabel(workSize),
            (unsigned)lastWidth, (unsigned)lastHeight, (unsigned long)lastJpegBytes,
+           (unsigned long)lastTransferMs, incompleteTransfer ? "true" : "false",
            jpegQuality, (unsigned long)captures, (unsigned long)captureErrors, (unsigned long)wifiConnects, lastHelloCode,
            cameraPath(), frameResult, recoveryMode ? "true" : "false", (int)lastInitError, (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
   server.send(200, "application/json", json);
