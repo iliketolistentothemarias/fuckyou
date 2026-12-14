@@ -1,5 +1,5 @@
 /*
-  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.3.0
+  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.3.2
 
   Board : Seeed XIAO ESP32-S3 Sense (Arduino IDE, "esp32 by Espressif" core 4.0.0)
   Tools : Board "XIAO_ESP32S3", PSRAM "OPI PSRAM", USB CDC On Boot "Enabled"
@@ -41,7 +41,7 @@
 #include "img_converters.h"
 
 #include "Config.h"
-#define FW_VERSION "2.3.1"
+#define FW_VERSION "2.3.2"
 
 // ---------------------------------------------------------------------------
 // Settings you might want to change
@@ -52,7 +52,7 @@
 #define HTTP_TIMEOUT_MS   3000    // for hello / wired-button requests to the phone
 #define WDT_TIMEOUT_S     30      // restart if the main loop hangs this long
 #define JPEG_QUALITY      12      // OV3660 uses 16 by default, recovery uses 20
-#define XCLK_MHZ          20      // recovery uses 10 MHz
+#define XCLK_MHZ          20      // also used for VGA recovery
 #define FULL_RESOLUTION   0       // 0 keeps OV3660 at UXGA even for zoom
                                   // 1 opts into maximum size for every photo
 #define ZOOM_JPEG_QUALITY 12      // /zoom (screen re-shot): full resolution but kept to ~200-350 KB so it sends in time
@@ -102,6 +102,12 @@ static bool      cameraOk = false;
 static uint16_t  sensorPid = 0;
 static uint32_t  captures = 0, captureErrors = 0, wifiConnects = 0;
 static bool recoveryMode = false;
+static bool softwareJpeg = false;
+static camera_fb_t converted = {};
+static const char *frameResult = "untested";
+static const char *cameraPath() {
+  return softwareJpeg ? "rgb565" : recoveryMode ? "safe-jpeg" : "jpeg";
+}
 static uint32_t lastInitAt = 0;
 static esp_err_t lastInitError = ESP_OK;
 static int       jpegQuality = JPEG_QUALITY;
@@ -190,8 +196,8 @@ static esp_err_t cameraStart(framesize_t size) {
   c.pin_sccb_scl = CAM_PIN_SIOC;
   c.pin_pwdn     = CAM_PIN_PWDN;
   c.pin_reset    = CAM_PIN_RESET;
-  c.xclk_freq_hz = (recoveryMode ? 10 : XCLK_MHZ) * 1000000;
-  c.pixel_format = PIXFORMAT_JPEG;
+  c.xclk_freq_hz = (softwareJpeg ? 10 : XCLK_MHZ) * 1000000;
+  c.pixel_format = softwareJpeg ? PIXFORMAT_RGB565 : PIXFORMAT_JPEG;
   c.frame_size   = size;
   c.jpeg_quality = jpegQuality;
   // One buffer, filled only when empty: we throw away the (old) waiting frame
@@ -206,6 +212,7 @@ static esp_err_t cameraStart(framesize_t size) {
 }
 
 static const char *sizeLabel(framesize_t size) {
+  if (size==FRAMESIZE_VGA) return "640x480";
   if (size==FRAMESIZE_QVGA) return "320x240";
   if (size==FRAMESIZE_SVGA) return "800x600";
   return size==FRAMESIZE_QSXGA ? "2560x1920" : size==FRAMESIZE_QXGA ? "2048x1536" : "1600x1200";
@@ -219,8 +226,8 @@ static bool cameraInit() {
     recoveryMode = true;
   }
   if (recoveryMode) jpegQuality = 20;
-  workSize = maxSize = !psramFound() ? FRAMESIZE_QVGA :
-                       recoveryMode ? FRAMESIZE_SVGA : FRAMESIZE_UXGA;
+  workSize = maxSize = (!psramFound() || softwareJpeg) ? FRAMESIZE_QVGA :
+                       recoveryMode ? FRAMESIZE_VGA : FRAMESIZE_UXGA;
   if (cameraStart(workSize) != ESP_OK) return false;
   sensor_t *s = esp_camera_sensor_get();
   if (!s) { esp_camera_deinit(); lastInitError = ESP_FAIL; return false; }
@@ -247,7 +254,7 @@ static bool cameraInit() {
   }
   // Tuned for reading text: neutral brightness (white pages don't wash out),
   // more contrast, auto exposure/white balance, lens correction.
-  if (s) {
+  if (s && !recoveryMode) {
     s->set_vflip(s, FLIP_VERTICAL);
     s->set_hmirror(s, MIRROR);
     s->set_brightness(s, 0);
@@ -263,32 +270,51 @@ static bool cameraInit() {
       s->set_denoise(s, 0);     // automatic; strong de-noise smears small text
     }
   }
-  Serial.printf("Camera ready: %s sensor, zoom shots at %s\n", sensorName(sensorPid),
-                sizeLabel(maxSize));
+  Serial.printf("Camera ready: %s %s %s. Send TEST for frame check.\n", sensorName(sensorPid), sizeLabel(maxSize), cameraPath());
   return true;
 }
 
-// Returns a frame (caller must esp_camera_fb_return it), or nullptr.
-// fresh = throw away the frame that was already waiting in the buffer first (it may be
-// seconds old). Not needed for the 2nd+ photo of a burst: those follow straight on.
+// Requests are serialized by WebServer. Never return a converted JPEG to the camera driver.
+static void releasePhoto(camera_fb_t *fb) {
+  if (fb == &converted) {
+    free(converted.buf);
+    converted = {};
+  } else if (fb) esp_camera_fb_return(fb);
+}
+
+static bool completeJpeg(const uint8_t *p, size_t n) {
+  return p && n >= 4 && p[0]==0xff && p[1]==0xd8 && p[n-2]==0xff && p[n-1]==0xd9;
+}
+
 static camera_fb_t *takePhotoEx(bool fresh) {
-  if (!cameraOk) return nullptr;
+  if (!cameraOk) { frameResult = "init-failed"; return nullptr; }
   if (fresh) {
-    camera_fb_t *old = esp_camera_fb_get();   // the frame that was waiting in the buffer
-    if (!old) { captureErrors++; return nullptr; }
+    camera_fb_t *old = esp_camera_fb_get();
+    if (!old) { frameResult = "flush-timeout"; captureErrors++; return nullptr; }
     esp_camera_fb_return(old);
+    feed();
   }
-  camera_fb_t *fb = esp_camera_fb_get();    // a new one, exposed just now
-  if (fb && fb->format == PIXFORMAT_JPEG && fb->len > 1024 && fb->buf[0] == 0xff && fb->buf[1] == 0xd8) {
-    lastWidth = fb->width;
-    lastHeight = fb->height;
-    lastJpegBytes = fb->len;
-    captures++;
-    return fb;
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) { frameResult = "frame-timeout"; captureErrors++; return nullptr; }
+  if (softwareJpeg) {
+    uint8_t *out = nullptr;
+    size_t len = 0;
+    bool ok = fb->format==PIXFORMAT_RGB565 && fb->width==320 && fb->height==240 &&
+              fb->buf && fb->len==320u*240u*2u && frame2jpg(fb, 80, &out, &len);
+    esp_camera_fb_return(fb);
+    if (!ok) { free(out); frameResult = "encode-failed"; captureErrors++; return nullptr; }
+    converted.buf = out; converted.len = len; converted.format = PIXFORMAT_JPEG;
+    converted.width = 320; converted.height = 240;
+    fb = &converted;
   }
-  if (fb) esp_camera_fb_return(fb);
-  captureErrors++;
-  return nullptr;
+  if (fb->format != PIXFORMAT_JPEG || !completeJpeg(fb->buf, fb->len)) {
+    releasePhoto(fb);
+    frameResult = "bad-jpeg"; captureErrors++; return nullptr;
+  }
+  frameResult = "ok";
+  lastWidth = fb->width; lastHeight = fb->height; lastJpegBytes = fb->len;
+  captures++;
+  return fb;
 }
 
 // ---------------------------------------------------------------------------
@@ -737,12 +763,18 @@ static bool recoverCamera() {
   if (!cameraOk && recoveryMode && millis() - lastInitAt < 5000) return false;
   stopWatching();
   if (cameraOk) esp_camera_deinit();
+  free(rgbBuf); free(lumCur); free(lumPrev);
+  rgbBuf = lumCur = lumPrev = nullptr;
+  lumW = lumH = 0;
+  // Change paths after a failed VGA request. Cycle back if raw capture also fails.
+  softwareJpeg = recoveryMode && !softwareJpeg && psramFound() && sensorPid == OV3660_PID;
   recoveryMode = true;
   meterMode = METER_AUTO;
   currentAeLevel = 0;
   havePrev = false;
   feed();
   cameraOk = cameraInit();
+  frameResult = cameraOk ? "untested" : "init-failed";
   return cameraOk;
 }
 
@@ -762,7 +794,7 @@ static void sendDirectFrame(camera_fb_t *fb, bool zoom) {
     } else {
       sendJpeg(fb->buf, fb->len);
     }
-    esp_camera_fb_return(fb);
+    releasePhoto(fb);
   } else {
     server.send(503, "application/json", cameraOk ? "{\"error\":\"no JPEG after recovery\"}" :
                 "{\"error\":\"sensor initialization failed; check OPI PSRAM and ribbon\"}");
@@ -771,8 +803,27 @@ static void sendDirectFrame(camera_fb_t *fb, bool zoom) {
 }
 
 static void retryPhoto(bool zoom) {
-  Serial.println("Retrying with a single lower-resolution JPEG");
+  Serial.printf("Retry after %s on %s\n", frameResult, cameraPath());
   sendDirectFrame(recoverCamera() ? takePhotoEx(false) : nullptr, zoom);
+}
+
+// Explicit USB-only self-test. Discard all images locally, including before Wi-Fi setup.
+static void testCameraUSB() {
+  stopWatching();
+  led(true);
+  if (!cameraOk) cameraOk = cameraInit();
+  for (int i=0; i<3; ++i) {
+    feed();
+    if (i && (!psramFound() || (recoveryMode && sensorPid!=OV3660_PID))) break;
+    if (i) recoverCamera();
+    led(true);
+    camera_fb_t *fb = takePhotoEx(i==0);
+    Serial.printf("TEST %s fw=" FW_VERSION " sensor=%s mode=%s size=%s result=%s init=0x%x psram=%u bytes=%u\n",
+      fb ? "PASS" : "FAIL",sensorName(sensorPid),cameraPath(),sizeLabel(workSize),frameResult,
+      (unsigned)lastInitError,(unsigned)ESP.getPsramSize(),fb ? (unsigned)fb->len : 0);
+    if (fb) { releasePhoto(fb); break; }
+  }
+  led(false);
 }
 
 static bool dropFrames(int n) {
@@ -878,7 +929,7 @@ static void handleZoom() {
     for (int attempt = 0; attempt < 3 && !fb; attempt++) {
       fb = esp_camera_fb_get();
       if (!fb) break;
-      if (fb && (fb->format != PIXFORMAT_JPEG || fb->len < 2048 || fb->width != resolution[maxSize].width || fb->height != resolution[maxSize].height)) { esp_camera_fb_return(fb); fb = nullptr; }
+      if (fb && (fb->format != PIXFORMAT_JPEG || !completeJpeg(fb->buf,fb->len) || fb->width != resolution[maxSize].width || fb->height != resolution[maxSize].height)) { esp_camera_fb_return(fb); fb = nullptr; }
       if (!fb && qNow < 30) { qNow += 3; s->set_quality(s, qNow); dropFrames(1); }   // too detailed to fit: compress more
       feed();
     }
@@ -1063,12 +1114,12 @@ static void handleStatus() {
            "{\"firmware\":\"" FW_VERSION "\",\"id\":\"%s\",\"ip\":\"%s\",\"ssid\":\"%s\",\"rssi\":%d,\"uptime_s\":%lu,"
            "\"camera\":%s,\"sensor\":\"%s\",\"zoom_size\":\"%s\",\"capture_size\":\"%s\",\"last_photo\":\"%ux%u\",\"last_photo_bytes\":%lu,"
            "\"jpeg_quality\":%d,\"captures\":%lu,\"capture_errors\":%lu,\"wifi_connects\":%lu,\"last_hello\":%d,"
-           "\"recovery\":%s,\"init_error\":%d,\"free_heap\":%lu,\"free_psram\":%lu}",
+           "\"mode\":\"%s\",\"frame\":\"%s\",\"recovery\":%s,\"init_error\":%d,\"free_heap\":%lu,\"free_psram\":%lu}",
            profile.id, WiFi.localIP().toString().c_str(), ssid.c_str(), (int)WiFi.RSSI(),
            (unsigned long)(millis() / 1000), cameraOk ? "true" : "false", sensorName(sensorPid), sizeLabel(maxSize), sizeLabel(workSize),
            (unsigned)lastWidth, (unsigned)lastHeight, (unsigned long)lastJpegBytes,
            jpegQuality, (unsigned long)captures, (unsigned long)captureErrors, (unsigned long)wifiConnects, lastHelloCode,
-           recoveryMode ? "true" : "false", (int)lastInitError, (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
+           cameraPath(), frameResult, recoveryMode ? "true" : "false", (int)lastInitError, (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
   server.send(200, "application/json", json);
 }
 
@@ -1088,7 +1139,7 @@ static void buttonPressed(int i) {
     if (!fb) { Serial.println("Button Capture: camera failed"); return; }
     int code = postToPhone("/frame", fb->buf, fb->len, "image/jpeg");
     Serial.printf("Button Capture: POST /frame (%u bytes) -> %d\n", (unsigned)fb->len, code);
-    esp_camera_fb_return(fb);
+    releasePhoto(fb);
   } else {
     const char *a = (i == 1) ? "repeat" : "stop";
     int code = postToPhone(String("/cmd?a=") + a, (const uint8_t *)a, strlen(a), "text/plain");
@@ -1119,19 +1170,20 @@ void setup() {
   Serial.printf("\nGlimpse " FW_VERSION " camera \"%s\" starting\n", profile.id);
 
   watchdogBegin();
-  while (!validProfile(profile)) {
-    Serial.println("Glimpse setup: SET boardID|networkName|password (115200, Newline)");
-    for(int i=0;i<100;i++){ usbSetup(); feed(); delay(50); }
-  }
 #if USE_LED
   pinMode(PIN_LED, OUTPUT);
   led(false);
 #endif
+  while (!validProfile(profile)) {
+    Serial.println("Glimpse setup: SET boardID|networkName|password (115200, Newline)");
+    for(int i=0;i<100;i++){ usbSetup(); feed(); delay(50); }
+  }
 #if USE_BUTTONS
   for (int i = 0; i < 3; i++) pinMode(BUTTON_PINS[i], INPUT_PULLUP);
 #endif
 
-  cameraOk = cameraInit();
+  if (!cameraOk) cameraOk = cameraInit();
+  if (!cameraOk) frameResult = "init-failed";
   feed();
   connectWifi();
 

@@ -38,6 +38,8 @@ static void loadProfile() {
   prefs.end();
 }
 
+static void testCameraUSB();
+
 // USB only. No password echo or network provisioning endpoint.
 static void usbSetup() {
   static char line[140];
@@ -53,6 +55,11 @@ static void usbSetup() {
     }
     if (!used && !overflow) continue;
     line[used]=0;
+    if (!overflow && !strcmp(line,"TEST")) {
+      memset(line,0,sizeof(line)); used=0;
+      testCameraUSB();
+      continue;
+    }
     bool reset=!overflow && !strcmp(line,"RESET WIFI");
     bool ok=false;
     CameraProfile p={};
@@ -72,7 +79,7 @@ static void usbSetup() {
     }
     memset(line,0,sizeof(line)); used=0; overflow=false;
     if (!ok && !reset) {
-      Serial.println("Use SET boardID|networkName|password or RESET WIFI");
+      Serial.println("Use SET boardID|networkName|password or RESET WIFI or TEST");
       continue;
     }
     Preferences prefs;
