@@ -1,5 +1,5 @@
 /*
-  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.4.0
+  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.4.1
 
   Board : Seeed XIAO ESP32-S3 Sense (Arduino IDE, "esp32 by Espressif" core 4.0.0)
   Tools : Board "XIAO_ESP32S3", PSRAM "OPI PSRAM", USB CDC On Boot "Enabled"
@@ -41,7 +41,7 @@
 #include "img_converters.h"
 
 #include "Config.h"
-#define FW_VERSION "2.4.0"
+#define FW_VERSION "2.4.1"
 
 // ---------------------------------------------------------------------------
 // Settings you might want to change
@@ -584,6 +584,38 @@ static bool decodeLum(camera_fb_t *fb) {
   return true;
 }
 
+// Rank the reduced preview only. The JPEG sent to the app is never re-encoded.
+// Count steep, local transitions in either polarity (paper or dark-mode screen).
+// Cap strong edges so one bezel cannot dominate a whole page of small letters.
+static float textDetail(const uint8_t *lum, int w, int h) {
+  if (!lum || w < 5 || h < 5) return -1.0f;
+  uint32_t energy = 0, weights = 0;
+  for (int y = 2; y < h-2; ++y) {
+    const uint8_t *row = lum + y*w;
+    for (int x = 2; x < w-2; ++x) {
+      const uint8_t *v = row + x;
+      int dx = abs(2*int(v[0]) - v[-1] - v[1]);
+      int dy = abs(2*int(v[0]) - v[-w] - v[w]);
+      int edge = dx > dy ? dx : dy;
+      int weight = (x >= w/5 && x < w-w/5 && y >= h/5 && y < h-h/5) ? 2 : 1;
+      weights += weight;
+      if (edge <= 20) continue;
+      int contrast = abs(int(v[-1])-v[1]) + abs(int(v[-w])-v[w]);
+      // Include narrow strokes even when both neighbors have the same color.
+      if (contrast < 12 && edge < 48) continue;
+      energy += weight * (edge > 100 ? 80 : edge-20);
+    }
+  }
+  return float(energy)/weights;
+}
+
+static float burstDetail(camera_fb_t *fb) {
+  if (fb->width != resolution[workSize].width || fb->height != resolution[workSize].height)
+    return -1.0f;
+  if (!decodeLum(fb)) return -1.0f;
+  return textDetail(lumCur, lumW, lumH);
+}
+
 static void watchKeepBest(camera_fb_t *fb, float score) {
   if (fb->len > watch.bestCap) {
     watch.bestLen=0;
@@ -1064,46 +1096,49 @@ static void handleCapture() {
   }
   int burst = server.hasArg("burst") ? constrain(server.arg("burst").toInt(), 1, 5) : 1;
 
-  // Take the photo(s). With a burst, keep a copy of the sharpest one in PSRAM.
+  // Keep at most one extra full JPEG. Stop early to leave time for Wi-Fi transfer.
   uint8_t *best = nullptr;
   size_t bestLen = 0, bestCap = 0;
   uint16_t bestW = 0, bestH = 0;
-  String sizes;
-  for (int i = 0; i < burst; i++) {
+  float bestScore = -1.0f;
+  int winner = 0;
+  for (int i = 0; i < burst; ++i) {
+    if (best && millis() - t0 >= 3500UL) break;
     camera_fb_t *fb = takePhotoEx(i == 0);
     if (!fb) break;
     if (burst == 1) { sendDirectFrame(fb, false); return; }
-    if (sizes.length()) sizes += "/";
-    sizes += String(fb->len / 1024) + "k";
-    if (fb->len > bestLen) {
+    feed();
+    float score = burstDetail(fb);
+    feed();
+    Serial.printf("Frame %d: %u bytes, text detail %.2f\n", i+1, (unsigned)fb->len, score);
+    if (!best || score > bestScore) {
+      // A failed preview allocation must never discard an otherwise valid shot.
+      if (score < 0 || i+1 == burst || millis() - t0 >= 3500UL) {
+        free(best);
+        sendDirectFrame(fb, false);
+        return;
+      }
       if (fb->len > bestCap) {
         free(best);
         best = photoAlloc(fb->len);
         if (!best) { sendDirectFrame(fb, false); return; }
         bestCap = fb->len;
       }
-      if (best) {
-        memcpy(best, fb->buf, fb->len);
-        bestLen = fb->len;
-        bestW = fb->width;
-        bestH = fb->height;
-      }
+      memcpy(best, fb->buf, fb->len);
+      bestLen = fb->len;
+      bestW = fb->width;
+      bestH = fb->height;
+      bestScore = score;
+      winner = i+1;
     }
-    esp_camera_fb_return(fb);
-    feed();
+    releasePhoto(fb);
   }
-  uint32_t tFrame = millis() - t0;
-
-  if (!best) {
-    retryPhoto(false);
-    return;
-  }
+  if (!best) { retryPhoto(false); return; }
+  lastWidth = bestW; lastHeight = bestH; lastJpegBytes = bestLen;
+  frameResult = "ok";
   size_t left = sendJpeg(best, bestLen);
-  Serial.printf("Capture: %ux%u, %u bytes%s. Photo took %lu ms, sending took %lu ms%s\n",
-                (unsigned)bestW, (unsigned)bestH, (unsigned)bestLen,
-                burst > 1 ? (String(" (sharpest of ") + sizes + ")").c_str() : "",
-                (unsigned long)tFrame, (unsigned long)(millis() - t0 - tFrame),
-                left ? " (INCOMPLETE: phone gave up)" : "");
+  Serial.printf("Capture: frame %d, detail %.2f, %u bytes, %lu ms%s\n", winner, bestScore,
+                (unsigned)bestLen, (unsigned long)(millis()-t0), left ? " (INCOMPLETE)" : "");
   free(best);
   led(false);
 }

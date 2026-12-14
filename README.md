@@ -1,6 +1,6 @@
-# Glimpse 2.4 with camera firmware 2.4.0
+# Glimpse 2.4 with camera firmware 2.4.1
 
-[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.4.0/Glimpse-2.4-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.4-Android.apk) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.4.0/Glimpse-Camera-2.4.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
+[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.4.0/Glimpse-2.4-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.4-Android.apk) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.4.1/Glimpse-Camera-2.4.1.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
 
 It's only for fucking cucks.
 
@@ -8,7 +8,13 @@ Both apps use the same camera firmware. Installations automatically enroll with 
 
 ## Original photo for screens and paper
 
-Install the 2.4 app for your device and flash firmware 2.4.0. **Original photo** is on by default. On Android look under camera settings beside Steady shot. On Windows go to **Cameras → Image settings**. Leave rotation at zero and mirror off for the original JPEG bytes. The camera settings test and regular captures use the same exposure and burst settings. Original photo skips automatic screen cropping, zoom re-shots and contrast filters. Turn it off to use the optional processing controls.
+Install the 2.4 app for your device and flash firmware 2.4.1. **Original photo** is on by default. On Android look under camera settings beside Steady shot. On Windows go to **Cameras → Image settings**. Leave rotation at zero and mirror off for the original JPEG bytes. The camera settings test and regular captures use the same exposure and burst settings. Original photo skips automatic screen cropping, zoom re-shots and contrast filters. Turn it off to use the optional processing controls.
+
+### Regular capture in firmware 2.4.1
+
+Enable **Original photo** and **Steady shot**. The regular shutter now takes up to three frames and compares letter edges in small previews. It sends the selected full JPEG without adding a filter or cropping. Keep the board still through capture. The board can finish early if memory or time is tight. A single photo from Diagnostics or USB TEST checks basic capture only.
+
+For paper, try normal exposure with even light. For a bright display with washed-out letters, try exposure −1 and compare with 0. Keep the lens parallel to the surface and the smallest text in focus. Open a regular photo in History or the Windows preview to check the result. The serial log prints detail scores for a burst. Compare scores only within a single scene.
 
 | XIAO ESP32-S3 Sense camera | High-detail 4:3 target | First fallback |
 | --- | --- | --- |
@@ -21,13 +27,13 @@ The app keeps the whole view delivered by the lens. For roughly twice the width 
 
 ## Start here if Android says HTTP 503 or zoom re-shot failed
 
-Confirm the app is 2.4 and the board is running 2.4.0. Start with one board powered on. If you are away from a computer, try **Diagnostics → Camera boards → Status**, then **Test photo** on the phone now. Updating the board requires USB. Installing the APK does not flash the XIAO.
+Confirm the app is 2.4 and the board is running 2.4.1. Start with one board powered on. If you are away from a computer, try **Diagnostics → Camera boards → Status**, then **Test photo** on the phone now. Updating the board requires USB. Installing the APK does not flash the XIAO.
 
 ## 1. Upload the sketch once per board
 
 1. Download the Arduino sketch ZIP above and extract it. Keep **cuff_camera.ino** and **Config.h** together in the **cuff_camera** folder. You can leave secrets.h.example untouched.
 2. With the power disconnected, attach the camera and Wi-Fi antenna. Connect a USB data cable to the computer.
-3. Open [Arduino IDE 2](https://www.arduino.cc/en/software/). Under Boards Manager install **esp32 by Espressif Systems** version **4.0.0**. Open **cuff_camera/cuff_camera.ino** from the newly extracted folder. Check that FW_VERSION reads 2.4.0. If the board package is missing, add `https://espressif.github.io/arduino-esp32/package_esp32_index.json` under Preferences → Additional Boards Manager URLs and reopen Boards Manager.
+3. Open [Arduino IDE 2](https://www.arduino.cc/en/software/). Under Boards Manager install **esp32 by Espressif Systems** version **4.0.0**. Open **cuff_camera/cuff_camera.ino** from the newly extracted folder. Check that FW_VERSION reads 2.4.1. If the board package is missing, add `https://espressif.github.io/arduino-esp32/package_esp32_index.json` under Preferences → Additional Boards Manager URLs and reopen Boards Manager.
 4. Choose the USB port that appears for the board, such as COM5, and apply the Tools settings below.
 5. Click **Upload**. Wait for **Done uploading**. Reselect the port if it changes after reset.
 
@@ -42,7 +48,7 @@ Confirm the app is 2.4 and the board is running 2.4.0. Start with one board powe
 
 ## 1B. Check the sensor separately from Wi-Fi
 
-1. Open **Tools → Serial Monitor** at **115200 baud** with **New Line**. Press the board reset button once. Confirm **Glimpse 2.4.0**. If it shows 2.4.0 or 2.4.1, check the selected port and the sketch folder, then upload again.
+1. Open **Tools → Serial Monitor** at **115200 baud** with **New Line**. Press the board reset button once. Confirm **Glimpse 2.4.1**. If it shows 2.4.1 or 2.4.1, check the selected port and the sketch folder, then upload again.
 2. Point the lens at a well-lit object. Send the single word `TEST`. This works even while waiting for a Wi-Fi profile. It stops Watch and checks a frame locally without saving or transmitting it. Allow up to 30 seconds and read the last TEST line.
 3. A **TEST PASS** means the board received a frame with JPEG start and end markers. It does not measure focus or verify the network. Continue to **2B** for Android or **2A** for Windows. If the board reboots after SET, run TEST again to reselect a working mode.
 
@@ -70,7 +76,7 @@ Closing the window keeps Glimpse in the system tray. Click the tray icon to reop
 ## 2B. Connect to Android instead
 
 1. Open Glimpse 2.4 on Android 8 or newer. Turn Wi-Fi on and make sure the phone has internet for AI requests. Under **Home → Camera network**, select **Wi-Fi Direct**. Tap **Start Glimpse**. Grant the requested Nearby Devices or location permission. Wait for the Wi-Fi Direct row to turn green.
-2. Read **WIFI_SSID** and **WIFI_PASSWORD** from Camera network. Use just the two values without quotes in step 3. The app mentions secrets.h, but the 2.4.0 sketch accepts these values over USB. Leave secrets.h.example untouched.
+2. Read **WIFI_SSID** and **WIFI_PASSWORD** from Camera network. Use just the two values without quotes in step 3. The app mentions secrets.h, but the 2.4.1 sketch accepts these values over USB. Leave secrets.h.example untouched.
 3. If Wi-Fi Direct will not start, stop Glimpse and select **Hotspot** instead. Turn phone Wi-Fi off, enable mobile data, then turn on the phone’s **2.4 GHz WPA2 mobile hotspot**. Start Glimpse again. Use the phone hotspot name and password in step 3. The phone must be the network host.
 
 ## 3. Save Wi-Fi settings in Arduino Serial Monitor
@@ -90,7 +96,7 @@ For three cameras, connect one USB board at a time. Use IDs **aarav**, **ameya**
 ## 4. Verify your camera
 
 - Look for **Camera ready** with the detected model, then **Connected** and **Hello -> 200**. If you missed startup messages, press Reset once with Serial Monitor open.
-- In Windows, go to **Cameras → Preferred camera**, choose the board and click **Diagnostics**. Confirm the ID, sensor and zoom size. On Android, switch **WATCH MODE** off and open **Diagnostics → Camera boards**. Select the correct board and tap **Status**. Confirm `firmware` is `2.4.0`. Tap **Test photo** twice. Look for a photo size and elapsed time each time. This checks the board connection without an AI request.
+- In Windows, go to **Cameras → Preferred camera**, choose the board and click **Diagnostics**. Confirm the ID, sensor and zoom size. On Android, switch **WATCH MODE** off and open **Diagnostics → Camera boards**. Select the correct board and tap **Status**. Confirm `firmware` is `2.4.1`. Tap **Test photo** twice. Look for a photo size and elapsed time each time. This checks the board connection without an AI request.
 - If Test photo fails, tap **Status** again. Record only `firmware`, `sensor`, `mode`, `frame`, `init_error` and `free_psram`. If USB TEST passes but the board is missing, recheck the host network and Hello response. If Test photo passes but zoom fails, keep Watch off and use standard photos while checking the zoom logs.
 - Take a normal photo, then turn on zoom and use **Read the text** with a printed page. Take another normal photo afterward to check that the camera returned to standard mode. Confirm the image before sending it.
 - The app selects one camera at a time. If the preferred board is unavailable, another connected board may be selected. Check the ID before capturing.
