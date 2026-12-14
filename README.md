@@ -1,18 +1,27 @@
-# Glimpse Android 2.5 and Windows 2.4 with camera firmware 2.5.0
+# Glimpse Android 2.6 and Windows 2.6 and macOS 2.6 with camera firmware 2.5.0
 
-[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.4.0/Glimpse-2.4-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.5-Android.apk) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.5.0/Glimpse-Camera-2.5.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
+[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.6.0/Glimpse-2.6-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.6-Android.apk) · [Apple silicon Mac](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.6.0/Glimpse-2.6-macOS-arm64.zip) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.5.0/Glimpse-Camera-2.5.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
 
 It's only for fucking cucks.
 
 Both apps use the same camera firmware. Installations automatically enroll with the live Glimpse service and AI requests can incur charges for the owner. Use only with permission. The Windows installer is unsigned and the Android APK is debug-signed.
 
+## Shared photos
+
+1. Open your updated app and let it connect. Sign in to the [Shared photos board](https://glimpse-console.vercel.app/#photos) and refresh the console once after adding a device. The board uses the approved device list from your signed-in console.
+2. On each device where you want to post, turn on **Shared → Share new photos** on Android, **Shared photos → Share new photos from this PC** on Windows, or **Shared photos** on Mac. Mac sharing resets when the session ends.
+3. Submit a new photo. While sharing is on, this includes imported images and photos submitted for Memorize. Test shots, previous history, prompts and answers are excluded. A post can appear even if the AI answer fails. Sharing needs internet. Failed posts are not queued.
+4. Open the board in a signed-in browser on any device. Select an image to view it, move between photos, or delete it for everyone. The board refreshes every 10 seconds. Turning sharing off stops future posts. Shared copies remain until deleted.
+
+Only enable sharing for photos you have permission to share with everyone who has console access. Keep your admin token private. The Mac download is ad hoc signed for Apple silicon. The Windows installer is unsigned and the Android APK is debug-signed.
+
 ## Original photo for screens and paper
 
-Install Android 2.5 or Windows 2.4 for your device and flash firmware 2.5.0. **Original photo** is on by default. On Android look under camera settings beside Steady shot. On Windows go to **Cameras → Image settings**. Leave rotation at zero and mirror off for the original JPEG bytes. The camera settings test and regular captures use the same exposure and burst settings. Original photo skips automatic screen cropping, zoom re-shots and contrast filters. Turn it off to use the optional processing controls.
+Install Android 2.6 or Windows 2.6 for your device and flash firmware 2.5.0. **Original photo** is on by default. On Android look under camera settings beside Steady shot. On Windows go to **Cameras → Image settings**. Leave rotation at zero and mirror off for the original JPEG bytes. The camera settings test and regular captures use the same exposure and burst settings. Original photo skips automatic screen cropping, zoom re-shots and contrast filters. Turn it off to use the optional processing controls.
 
 ### Regular capture in firmware 2.5.0
 
-If regular capture times out before a photo appears, install Android 2.5 and flash the 2.5.0 sketch. Existing Windows 2.4 users can use the same firmware. Start with **Original photo on**, **Watch mode off**, **Steady shot off** and normal exposure. Use the regular shutter on a well-lit page. This sends a single fresh JPEG like Diagnostics → Test photo. Turn on Steady shot if you want the board to compare multiple shots.
+If regular capture times out before a photo appears, install Android 2.6 and flash the 2.5.0 sketch. Existing Windows 2.6 users can use the same firmware. Start with **Original photo on**, **Watch mode off**, **Steady shot off** and normal exposure. Use the regular shutter on a well-lit page. This sends a single fresh JPEG like Diagnostics → Test photo. Turn on Steady shot if you want the board to compare multiple shots.
 
 Steady shot can now return the first frame immediately for slow or large captures. It waits at most about 220 ms for each optional frame to become available. High-detail mode starts at JPEG quality index 9, with a same-resolution retry at index 12 if a frame fails quickly. Lower indices mean less compression. Android allows 20 seconds for capture and uses a single-frame retry after quick transient errors. Original photo mode uses the board’s readiness signal in Watch without fetching a second photo for OCR.
 
@@ -31,7 +40,7 @@ The app keeps the whole view delivered by the lens. For roughly twice the width 
 
 ## Start here if Android says HTTP 503 or zoom re-shot failed
 
-Confirm the Android app is 2.5 and the board is running 2.5.0. Start with one board powered on. If you are away from a computer, try **Diagnostics → Camera boards → Status**, then **Test photo** on the phone now. Updating the board requires USB. Installing the APK does not flash the XIAO.
+Confirm the Android app is 2.6 and the board is running 2.5.0. Start with one board powered on. If you are away from a computer, try **Diagnostics → Camera boards → Status**, then **Test photo** on the phone now. Updating the board requires USB. Installing the APK does not flash the XIAO.
 
 ## 1. Upload the sketch once per board
 
@@ -69,7 +78,7 @@ OV3660 recovery steps down to 1600 × 1200 first when starting at full resolutio
 
 ## 2A. Connect to Windows 10 or 11
 
-1. Quit any earlier Glimpse instance from the system tray. Install Glimpse 2.4 and open it. Use **Home → Start Glimpse** to open the camera setup screen.
+1. Quit any earlier Glimpse instance from the system tray. Install Glimpse 2.6 and open it. Use **Home → Start Glimpse** to open the camera setup screen.
 2. Choose **Open Mobile hotspot** or go to **Windows Settings → Network & internet → Mobile hotspot**. Share your internet connection over Wi-Fi. Under Properties, edit the network band to **2.4 GHz** if available. Use a private name and password. Turn the hotspot on and keep it on. Disable automatic hotspot shutoff if Windows turns it off before the board joins.
 3. In Glimpse, click **Refresh adapters**. Choose the adapter for the hotspot, often **192.168.137.1**. If unsure, run `ipconfig` in Command Prompt and look for the IPv4 address of the Local Area Connection adapter that appeared when you turned on the hotspot. Select that adapter and click **Start Glimpse** on the Cameras screen.
 4. If Windows asks about the firewall, allow Glimpse on the trusted private hotspot only. It listens on TCP port 8080. The ESP32 sends check-ins to the hotspot gateway, so joining an ordinary router along with your PC will not work for this setup.
@@ -79,7 +88,7 @@ Closing the window keeps Glimpse in the system tray. Click the tray icon to reop
 
 ## 2B. Connect to Android instead
 
-1. Open Glimpse 2.5 on Android 8 or newer. Turn Wi-Fi on and make sure the phone has internet for AI requests. Under **Home → Camera network**, select **Wi-Fi Direct**. Tap **Start Glimpse**. Grant the requested Nearby Devices or location permission. Wait for the Wi-Fi Direct row to turn green.
+1. Open Glimpse 2.6 on Android 8 or newer. Turn Wi-Fi on and make sure the phone has internet for AI requests. Under **Home → Camera network**, select **Wi-Fi Direct**. Tap **Start Glimpse**. Grant the requested Nearby Devices or location permission. Wait for the Wi-Fi Direct row to turn green.
 2. Read **WIFI_SSID** and **WIFI_PASSWORD** from Camera network. Use just the two values without quotes in step 3. The app mentions secrets.h, but the 2.5.0 sketch accepts these values over USB. Leave secrets.h.example untouched.
 3. If Wi-Fi Direct will not start, stop Glimpse and select **Hotspot** instead. Turn phone Wi-Fi off, enable mobile data, then turn on the phone’s **2.4 GHz WPA2 mobile hotspot**. Start Glimpse again. Use the phone hotspot name and password in step 3. The phone must be the network host.
 
@@ -120,6 +129,7 @@ For wired buttons, copy secrets.h.example to secrets.h locally and set USE_BUTTO
 ## SHA-256 checksums
 
 ```text
-699aa2db260872b36993ac570a807145e3bda9d9896d2a646fd37969f87fc096  Glimpse-2.4-Windows-x64-Setup.exe
-7fd793e58f1caa2cab71f0f503973ff6b6b33250856d0b9aeadab5aedc313116  Glimpse-2.5-Android.apk
+2164c441339fbdd4351d0ae355658ac3a317b2c2d6f92eecaca92181889b986f  Glimpse-2.6-Android.apk
+25c886095f1bc96889896fbd9783cf6c34753193b6d45917e1b5b4ee8608c5ee  Glimpse-2.6-Windows-x64-Setup.exe
+421513d479306bef6c253204959ff4f867551a500fa77bb2e163fa4c2cfd913c  Glimpse-2.6-macOS-arm64.zip
 ```
