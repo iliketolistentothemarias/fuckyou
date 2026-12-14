@@ -1,31 +1,27 @@
-# Glimpse
+# Glimpse 2.3
 
-## Windows 2.2
-
-[Download the Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.2.0-windows/Glimpse-2.2-Windows-x64-Setup.exe) · [Release notes and checksum](https://github.com/iliketolistentothemarias/fuckyou/releases/tag/v2.2.0-windows)
+[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.3.0/Glimpse-2.3-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.3-Android.apk) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.3.0/Glimpse-Camera-2.3.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
 
 It's only for fucking cucks.
 
-The installer is unsigned. Closing the window keeps Glimpse running in the system tray. Choose **Quit Glimpse** to exit. Installations enroll automatically and AI usage can incur charges for the service owner. Use only with permission.
+Both apps use the same camera firmware. Installations automatically enroll with the live Glimpse service and AI requests can incur charges for the owner. Use only with permission. The Windows installer is unsigned and the Android APK is debug-signed.
 
-## Android setup
+| XIAO ESP32-S3 Sense camera | Standard photo | Zoom target |
+| --- | --- | --- |
+| OV3660 | 1600 × 1200 | 2048 × 1536 |
+| OV5640 | 1600 × 1200 | 2560 × 1920 |
 
-Install `Glimpse-2.1-Android.apk` on Android 8 or newer. This debug-signed build connects to the live Glimpse service. Installations enroll automatically and AI requests can incur charges for the service owner. Use only with permission.
+The ESP32 probes the sensor at startup. Leave the camera pins unchanged. If you change camera modules, disconnect power first and restart the board after reconnecting the ribbon. The board can fall back to 1600 × 1200 when full resolution fails. Update the firmware to 2.3 to see the sensor and zoom size on Home.
 
-1. Enable Wi-Fi and internet access on the phone.
-2. Open Glimpse, tap **Start Glimpse** and grant the Wi-Fi Direct permissions.
-3. Keep Glimpse running. Find **Camera network** on Home and note its exact name and password.
+## 1. Upload the sketch once per board
 
-## Arduino setup
+1. Download the Arduino sketch ZIP above and extract it. Keep **cuff_camera.ino** and **Config.h** together in the **cuff_camera** folder. You can leave secrets.h.example untouched.
+2. With the power disconnected, attach the camera and Wi-Fi antenna. Connect a USB data cable to the computer.
+3. Open Arduino IDE 2. Under Boards Manager install **esp32 by Espressif Systems** version **4.0.0**. Open **cuff_camera/cuff_camera.ino**.
+4. Choose the USB port that appears for the board, such as COM5, and apply the Tools settings below.
+5. Click **Upload**. Wait for **Done uploading**. Reselect the port if it changes after reset.
 
-Use a Seeed XIAO ESP32-S3 Sense with camera and antenna attached. Skip the upload if the board already runs camera firmware 2.1.
-
-1. Keep `cuff_camera.ino` and `Config.h` together in the `cuff_camera` folder.
-2. Install **esp32 by Espressif Systems** version **4.0.0** in Arduino IDE 2 Boards Manager.
-3. Open `cuff_camera/cuff_camera.ino`, connect the board using a USB data cable and select its port.
-4. Set the Tools options below and click **Upload**. Wait for **Done uploading**.
-
-| Setting | Value |
+| Tools setting | Value |
 | --- | --- |
 | Board | XIAO_ESP32S3 |
 | PSRAM | OPI PSRAM |
@@ -34,28 +30,54 @@ Use a Seeed XIAO ESP32-S3 Sense with camera and antenna attached. Skip the uploa
 | Flash Size | 8 MB |
 | Erase All Flash Before Sketch Upload | Disabled |
 
-## Pair the camera
+## 2A. Connect to Windows 10 or 11
 
-Open **Tools → Serial Monitor**. Choose **115200 baud** and **New Line**. Enter the following line in the Message field, replacing the network name and password with the values shown in Glimpse. Keep the vertical bars and omit quotation marks.
+1. Quit any earlier Glimpse instance from the system tray. Install Glimpse 2.3 and open it. Use **Home → Start Glimpse** to open the camera setup screen.
+2. Choose **Open Mobile hotspot** or go to **Windows Settings → Network & internet → Mobile hotspot**. Share your internet connection over Wi-Fi. Under Properties, edit the network band to **2.4 GHz** if available. Use a private name and password. Turn the hotspot on and keep it on. Disable automatic hotspot shutoff if Windows turns it off before the board joins.
+3. In Glimpse, click **Refresh adapters**. Choose the adapter for the hotspot, often **192.168.137.1**. If unsure, run `ipconfig` in Command Prompt and look for the IPv4 address of the Local Area Connection adapter that appeared when you turned on the hotspot. Select that adapter and click **Start Glimpse** on the Cameras screen.
+4. If Windows asks about the firewall, allow Glimpse on the trusted private hotspot only. It listens on TCP port 8080. The ESP32 sends check-ins to the hotspot gateway, so joining an ordinary router along with your PC will not work for this setup.
+5. Leave Glimpse running. Use the **Windows hotspot** name and password in step 3 below. Do not use your home router password or the Android app's network for this Windows setup.
+
+Closing the window keeps Glimpse in the system tray. Click the tray icon to reopen or choose Quit Glimpse to exit. Settings has launch at sign-in, always on top and keep-awake options. Hiding the window stops Watch, webcam preview and phone pairing.
+
+## 2B. Connect to Android instead
+
+Install the APK on Android 8 or newer. Enable Wi-Fi and internet access, tap **Start Glimpse** and grant the Wi-Fi Direct permissions. Keep the app running and use the name and password from **Camera network** on Home in the next step.
+
+## 3. Save Wi-Fi settings in Arduino Serial Monitor
+
+Open **Tools → Serial Monitor**. Choose **115200 baud** and **New Line**. In the Message box, send one line with the actual hotspot or Android camera network credentials. For example, if the Windows hotspot is named GlimpsePC and its password is ExamplePass42, send
 
 ```text
-SET aarav|DIRECT-gl-cam|YOUR_PASSWORD
+SET aarav|GlimpsePC|ExamplePass42
 ```
 
-Press Enter once. The board saves the profile and restarts. Look for **Connected** followed by **Hello -> 200**. Check that the board appears in Glimpse and test a photo with permission.
+Replace both example values. Keep the space after SET and the two vertical bars. Do not include quotes. The network name must be 1–32 bytes without vertical bars. The password must be 8–63 bytes. Keep the serial history private.
 
-For three cameras, assign each board a different ID such as `aarav`, `ameya` and `ani`. For separate phones, use each phone’s own camera network credentials. For several cameras on one phone, use that phone’s credentials for all boards and select a preferred board in settings. The app uses one camera at a time.
+For three cameras, connect one USB board at a time. Use IDs **aarav**, **ameya** and **ani**. Use the same hotspot credentials on all three if they share a Windows PC. Give each board its own host's credentials if using separate PCs or phones. Send another SET line to change hosts without reflashing. Send `RESET WIFI` to remove the USB profile and restore compiled defaults.
+
+## 4. Verify your camera
+
+- Look for **Camera ready** with the detected model, then **Connected** and **Hello -> 200**. If you missed startup messages, press Reset once with Serial Monitor open.
+- In Windows, go to **Cameras → Preferred camera**, choose the board and click **Diagnostics**. Confirm the ID, sensor and zoom size. On Android, check the **Camera** row on Home.
+- Take a normal photo, then turn on zoom and use **Read the text** with a printed page. Take another normal photo afterward to check that the camera returned to standard mode. Confirm the image before sending it.
+- The app selects one camera at a time. If the preferred board is unavailable, another connected board may be selected. Check the ID before capturing.
 
 ## Troubleshooting
 
-- **No network found** — Start Glimpse, check Wi-Fi Direct permissions and resend the SET line with the current credentials.
-- **No Hello -> 200** — Check that Glimpse is running on the phone hosting the network. The board contacts the gateway on port 8080.
-- **Port disconnected** — Reselect the ESP32 USB port after the board restarts.
-- **Change networks** — Send a new SET line. Send `RESET WIFI` to clear the USB profile and restore compiled defaults.
-- **Optional wired buttons** — Copy `secrets.h.example` to `secrets.h` locally, set `USE_BUTTONS` to 1 and upload again. D0 captures, D1 repeats and D3 stops. Keep credentials and Serial Monitor history private.
+| Symptom | What to check |
+| --- | --- |
+| No network found | Confirm the host hotspot is on, uses 2.4 GHz and matches the SET command exactly. |
+| Connected but no Hello 200 | Check the listener, hotspot adapter and private firewall rules. Quit older copies using port 8080. |
+| Sensor unavailable | Power off, reseat the camera module and verify OPI PSRAM. |
+| Zoom reports 1600 × 1200 | Check PSRAM, lighting and power. Restart to retry full size. |
+| Board name appears on the wrong device | Resend SET with the correct network and a unique board ID. |
 
-APK SHA-256
+For wired buttons, copy secrets.h.example to secrets.h locally and set USE_BUTTONS to 1 before uploading. D0 captures, D1 repeats and D3 stops. Keep private credentials out of Git.
+
+## SHA-256 checksums
 
 ```text
-3ffccfffdc7e1980245d8cb3e985fc6fdfeed94be70fdc3c272338609babee98
+3e859f89e9570bb2838d1c98a69f220e90be8bf412d2212474313d16721ec33b  Glimpse-2.3-Windows-x64-Setup.exe
+50ca5a974ae913b3fa2bfbec901fb5d1dd889bbc45b347bed1669be3600b1b86  Glimpse-2.3-Android.apk
 ```

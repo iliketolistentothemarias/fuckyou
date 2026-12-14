@@ -1,5 +1,5 @@
 /*
-  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.1.0
+  cuff_camera.ino  -  Glimpse wrist camera, firmware 2.3.0
 
   Board : Seeed XIAO ESP32-S3 Sense (Arduino IDE, "esp32 by Espressif" core 4.0.0)
   Tools : Board "XIAO_ESP32S3", PSRAM "OPI PSRAM", USB CDC On Boot "Enabled"
@@ -41,7 +41,7 @@
 #include "img_converters.h"
 
 #include "Config.h"
-#define FW_VERSION "2.1.0"
+#define FW_VERSION "2.3.0"
 
 // ---------------------------------------------------------------------------
 // Settings you might want to change
@@ -202,7 +202,13 @@ static esp_err_t cameraStart(framesize_t size) {
   return esp_camera_init(&c);
 }
 
+static const char *sizeLabel(framesize_t size) {
+  return size==FRAMESIZE_QSXGA ? "2560x1920" : size==FRAMESIZE_QXGA ? "2048x1536" : "1600x1200";
+}
+
 static bool cameraInit() {
+  sensorPid = 0;
+  workSize = maxSize = FRAMESIZE_UXGA;
   if (!psramFound()) {
     Serial.println("ERROR: no PSRAM. In Arduino IDE set Tools > PSRAM > \"OPI PSRAM\".");
     return false;
@@ -232,7 +238,18 @@ static bool cameraInit() {
     s = esp_camera_sensor_get();
   }
   workSize = FULL_RESOLUTION ? maxSize : FRAMESIZE_UXGA;
-  if (s && workSize != maxSize) s->set_framesize(s, workSize);
+  if (!s || s->id.PID != sensorPid) {
+    esp_camera_deinit();
+    Serial.println("Camera probe changed. Check the ribbon and restart.");
+    return false;
+  }
+  if (workSize != maxSize && s->set_framesize(s, workSize) != 0) {
+    esp_camera_deinit();
+    if (cameraStart(FRAMESIZE_UXGA) != ESP_OK) return false;
+    maxSize = workSize = FRAMESIZE_UXGA;
+    s = esp_camera_sensor_get();
+    if (!s || s->id.PID != sensorPid) { esp_camera_deinit(); return false; }
+  }
   // Tuned for reading text: neutral brightness (white pages don't wash out),
   // more contrast, auto exposure/white balance, lens correction.
   if (s) {
@@ -252,7 +269,7 @@ static bool cameraInit() {
     }
   }
   Serial.printf("Camera ready: %s sensor, zoom shots at %s\n", sensorName(sensorPid),
-                maxSize == FRAMESIZE_QSXGA ? "2560x1920" : maxSize == FRAMESIZE_QXGA ? "2048x1536" : "1600x1200");
+                sizeLabel(maxSize));
   return true;
 }
 
@@ -316,6 +333,8 @@ static int postToPhone(const String &path, const uint8_t *data, size_t len, cons
 static void sendHello() {
 
   String path = String("/hello?id=") + profile.id + "&ip=" + WiFi.localIP().toString() + "&rssi=" + String(WiFi.RSSI());
+  path += String("&sensor=") + sensorName(sensorPid) + "&zoom=" + sizeLabel(maxSize)
+      + "&camera=" + (cameraOk ? "1" : "0") + "&fw=" FW_VERSION;
   lastHelloCode = postToPhone(path, (const uint8_t *)profile.id, strlen(profile.id), "text/plain");
   lastHelloAt = millis();
   Serial.printf("Hello -> %d%s\n", lastHelloCode,
@@ -794,7 +813,17 @@ static void handleZoom() {
   }
 
   // Full resolution, finer JPEG.
-  if (maxSize != workSize) s->set_framesize(s, maxSize);
+  if (maxSize != workSize && s->set_framesize(s, maxSize) != 0) {
+    Serial.println("Zoom switch failed. Falling back to normal capture.");
+    maxSize = workSize;
+    if (s->set_framesize(s, workSize) != 0) {
+      stopWatching();
+      esp_camera_deinit();
+      cameraOk = cameraInit();
+      server.send(503,"application/json","{\"error\":\"camera restarted, retry capture\"}");
+      return;
+    }
+  }
   s->set_quality(s, q);
   dropFrames(2);   // the first frames after a size change can be half old / corrupt
 
@@ -815,7 +844,7 @@ static void handleZoom() {
     camera_fb_t *fb = nullptr;
     for (int attempt = 0; attempt < 3 && !fb; attempt++) {
       fb = esp_camera_fb_get();
-      if (fb && (fb->format != PIXFORMAT_JPEG || fb->len < 2048)) { esp_camera_fb_return(fb); fb = nullptr; }
+      if (fb && (fb->format != PIXFORMAT_JPEG || fb->len < 2048 || fb->width != resolution[maxSize].width || fb->height != resolution[maxSize].height)) { esp_camera_fb_return(fb); fb = nullptr; }
       if (!fb && qNow < 30) { qNow += 3; s->set_quality(s, qNow); dropFrames(1); }   // too detailed to fit: compress more
       feed();
     }
@@ -834,7 +863,21 @@ static void handleZoom() {
   }
 
   // Back to normal photos and the exposure we had.
-  if (maxSize != workSize) s->set_framesize(s, workSize);
+  if (maxSize != workSize && s->set_framesize(s, workSize) != 0) {
+    stopWatching();
+    esp_camera_deinit();
+    cameraOk = cameraInit();
+    s = esp_camera_sensor_get();
+    if (!cameraOk || !s) {
+      for (int i=0; i<got; ++i) free(bufs[i]);
+      server.send(503,"application/json","{\"error\":\"camera recovery failed\"}");
+      return;
+    }
+  }
+  if (!got && maxSize != workSize) {
+    Serial.println("Full-size burst failed. Using normal resolution until restart.");
+    maxSize = workSize;
+  }
   s->set_quality(s, jpegQuality);
   manAec = savedAec; manGain = savedGain;
   if (savedMeter == METER_TEXT) { meterMode = METER_TEXT; applyManualExposure(); }
@@ -852,6 +895,7 @@ static void handleZoom() {
   size_t total = 0;
   for (int i = 0; i < got; i++) total += 4 + lens[i];
   server.sendHeader("X-Device-Id", profile.id);
+  server.sendHeader("X-Glimpse-Sensor",sensorName(sensorPid));
   server.sendHeader("X-Frames", String(got));
   server.sendHeader("X-Exp", expUsed);
   server.sendHeader("Cache-Control", "no-store");
@@ -979,11 +1023,11 @@ static void handleStatus() {
   char json[768];
   snprintf(json, sizeof(json),
            "{\"firmware\":\"" FW_VERSION "\",\"id\":\"%s\",\"ip\":\"%s\",\"ssid\":\"%s\",\"rssi\":%d,\"uptime_s\":%lu,"
-           "\"camera\":%s,\"sensor\":\"%s\",\"last_photo\":\"%ux%u\",\"last_photo_bytes\":%lu,"
+           "\"camera\":%s,\"sensor\":\"%s\",\"zoom_size\":\"%s\",\"capture_size\":\"%s\",\"last_photo\":\"%ux%u\",\"last_photo_bytes\":%lu,"
            "\"jpeg_quality\":%d,\"captures\":%lu,\"capture_errors\":%lu,\"wifi_connects\":%lu,\"last_hello\":%d,"
            "\"free_heap\":%lu,\"free_psram\":%lu}",
            profile.id, WiFi.localIP().toString().c_str(), ssid.c_str(), (int)WiFi.RSSI(),
-           (unsigned long)(millis() / 1000), cameraOk ? "true" : "false", sensorName(sensorPid),
+           (unsigned long)(millis() / 1000), cameraOk ? "true" : "false", sensorName(sensorPid), sizeLabel(maxSize), sizeLabel(workSize),
            (unsigned)lastWidth, (unsigned)lastHeight, (unsigned long)lastJpegBytes,
            jpegQuality, (unsigned long)captures, (unsigned long)captureErrors, (unsigned long)wifiConnects, lastHelloCode,
            (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getFreePsram());
