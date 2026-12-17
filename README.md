@@ -1,10 +1,18 @@
-# Glimpse Android 2.7 and Windows 2.7 and macOS 2.7 with camera firmware 2.5.0
+# Glimpse Android 2.8 and Windows 2.7 and macOS 2.7 with camera firmware 2.5.0
 
-[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.7.0/Glimpse-2.7-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.7-Android.apk) · [Apple silicon Mac](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.7.0/Glimpse-2.7-macOS-arm64.zip) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.5.0/Glimpse-Camera-2.5.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
+[Windows x64 installer](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.7.0/Glimpse-2.7-Windows-x64-Setup.exe) · [Android APK](https://github.com/iliketolistentothemarias/fuckyou/raw/refs/heads/main/Glimpse-2.8-Android.apk) · [Apple silicon Mac](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.7.0/Glimpse-2.7-macOS-arm64.zip) · [Arduino sketch ZIP](https://github.com/iliketolistentothemarias/fuckyou/releases/download/v2.5.0/Glimpse-Camera-2.5.zip) · [All releases](https://github.com/iliketolistentothemarias/fuckyou/releases)
 
 It's only for fucking cucks.
 
 All three apps use the same camera firmware. Installations automatically enroll with the live Glimpse service and AI requests can incur charges for the owner. Use only with permission. The Windows installer is unsigned and the Android APK is debug-signed.
+
+## Android 2.8
+
+Turn on **Settings → Photo and AI sounds**. A beep confirms capture started. While waiting for the camera, a soft bell repeats every 2 seconds. A second beep signals AI processing, followed by a faster bell every 0.9 seconds until the answer, an error or cancellation. Watch stays quiet between captures.
+
+The live Cloudflare Worker allows 60 seconds per AI request. Android allows 75 seconds per call, read and write for camera captures and AI requests. Multiple steps such as Memorize can take longer in total. Connection failures can still occur earlier.
+
+Install the debug-signed APK over 2.7. No reflash is needed for firmware 2.5.0. Windows and macOS remain on [2.7](https://github.com/iliketolistentothemarias/fuckyou/releases/tag/v2.7.0).
 
 ## Memorize with automatic question detection
 
@@ -12,7 +20,7 @@ Leave **Memorize** selected. Submit a passage and check that it appears in memor
 
 Each Memorize submission adds one AI classification request, which can increase cost and response time. Detection can make mistakes. If the result is unclear, retake the photo with the page in focus. Use separate submissions for passages and exercises. Use this for practice where assistance is permitted.
 
-Watch readiness is visual on Android and Windows. Spoken responses and optional capture cues remain. On Android, turn off **Beep on each remote press** to disable press and capture sounds. Firmware 2.5.0 stays unchanged.
+Watch readiness is visual on Android and Windows. Spoken responses and optional capture cues remain. On Android, turn off **Photo and AI sounds** to disable press and capture sounds. Firmware 2.5.0 stays unchanged.
 
 ## Shared photos
 
@@ -25,11 +33,11 @@ Only enable sharing for photos you have permission to share with everyone who ha
 
 ## Original photo for screens and paper
 
-Install Android 2.7 or Windows 2.7 for your device and flash firmware 2.5.0. **Original photo** is on by default. On Android look under camera settings beside Steady shot. On Windows go to **Cameras → Image settings**. Leave rotation at zero and mirror off for the original JPEG bytes. The camera settings test and regular captures use the same exposure and burst settings. Original photo skips automatic screen cropping, zoom re-shots and contrast filters. Turn it off to use the optional processing controls.
+Install Android 2.8 or Windows 2.7 for your device and flash firmware 2.5.0. **Original photo** is on by default. On Android look under camera settings beside Steady shot. On Windows go to **Cameras → Image settings**. Leave rotation at zero and mirror off for the original JPEG bytes. The camera settings test and regular captures use the same exposure and burst settings. Original photo skips automatic screen cropping, zoom re-shots and contrast filters. Turn it off to use the optional processing controls.
 
 ### Regular capture in firmware 2.5.0
 
-If regular capture times out before a photo appears, install Android 2.7 and flash the 2.5.0 sketch. Existing Windows 2.7 users can use the same firmware. Start with **Original photo on**, **Watch mode off**, **Steady shot off** and normal exposure. Use the regular shutter on a well-lit page. This sends a single fresh JPEG like Diagnostics → Test photo. Turn on Steady shot if you want the board to compare multiple shots.
+If regular capture times out before a photo appears, install Android 2.8 and flash the 2.5.0 sketch. Existing Windows 2.7 users can use the same firmware. Start with **Original photo on**, **Watch mode off**, **Steady shot off** and normal exposure. Use the regular shutter on a well-lit page. This sends a single fresh JPEG like Diagnostics → Test photo. Turn on Steady shot if you want the board to compare multiple shots.
 
 Steady shot can now return the first frame immediately for slow or large captures. It waits at most about 220 ms for each optional frame to become available. High-detail mode starts at JPEG quality index 9, with a same-resolution retry at index 12 if a frame fails quickly. Lower indices mean less compression. Android allows 20 seconds for capture and uses a single-frame retry after quick transient errors. Original photo mode uses the board’s readiness signal in Watch without fetching a second photo for OCR.
 
@@ -48,7 +56,7 @@ The app keeps the whole view delivered by the lens. For roughly twice the width 
 
 ## Start here if Android says HTTP 503 or zoom re-shot failed
 
-Confirm the Android app is 2.7 and the board is running 2.5.0. Start with one board powered on. If you are away from a computer, try **Diagnostics → Camera boards → Status**, then **Test photo** on the phone now. Updating the board requires USB. Installing the APK does not flash the XIAO.
+Confirm the Android app is 2.8 and the board is running 2.5.0. Start with one board powered on. If you are away from a computer, try **Diagnostics → Camera boards → Status**, then **Test photo** on the phone now. Updating the board requires USB. Installing the APK does not flash the XIAO.
 
 ## 1. Upload the sketch once per board
 
@@ -96,7 +104,7 @@ Closing the window keeps Glimpse in the system tray. Click the tray icon to reop
 
 ## 2B. Connect to Android instead
 
-1. Open Glimpse 2.7 on Android 8 or newer. Turn Wi-Fi on and make sure the phone has internet for AI requests. Under **Home → Camera network**, select **Wi-Fi Direct**. Tap **Start Glimpse**. Grant the requested Nearby Devices or location permission. Wait for the Wi-Fi Direct row to turn green.
+1. Open Glimpse 2.8 on Android 8 or newer. Turn Wi-Fi on and make sure the phone has internet for AI requests. Under **Home → Camera network**, select **Wi-Fi Direct**. Tap **Start Glimpse**. Grant the requested Nearby Devices or location permission. Wait for the Wi-Fi Direct row to turn green.
 2. Read **WIFI_SSID** and **WIFI_PASSWORD** from Camera network. Use just the two values without quotes in step 3. The app mentions secrets.h, but the 2.5.0 sketch accepts these values over USB. Leave secrets.h.example untouched.
 3. If Wi-Fi Direct will not start, stop Glimpse and select **Hotspot** instead. Turn phone Wi-Fi off, enable mobile data, then turn on the phone’s **2.4 GHz WPA2 mobile hotspot**. Start Glimpse again. Use the phone hotspot name and password in step 3. The phone must be the network host.
 
@@ -137,7 +145,7 @@ For wired buttons, copy secrets.h.example to secrets.h locally and set USE_BUTTO
 ## SHA-256 checksums
 
 ```text
-3c71a2bfbb0c5d23714473597cec09cd4cb6b18ade96547e7e5ee91f78a6c836  Glimpse-2.7-Android.apk
+27fbe4b35ef0c6dcc2ae81e8d5e6e1325518e9db5f99b2f392dfa00b9eb60298  Glimpse-2.8-Android.apk
 c9f194019f0b3cb0b16b3f6bc5c11b0008d34d91797b35996f556e162c1981de  Glimpse-2.7-Windows-x64-Setup.exe
 ffa2983089b8dac87545955eeebb0759db9aaf9c390327855d0ee59a77125661  Glimpse-2.7-macOS-arm64.zip
 ```
